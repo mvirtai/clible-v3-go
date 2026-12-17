@@ -238,6 +238,35 @@ func TestUserRepository(t *testing.T) {
 			t.Errorf("expected liturgical_view_mode 'tabs', got %s", updated.LiturgicalViewMode)
 		}
 
+		// Verify GetByEmail and GetByID return identical hydrated profile and preference fields
+		byEmail, err := repo.GetByEmail(ctx, "settings@example.com")
+		if err != nil {
+			t.Fatalf("failed to get updated user by email: %v", err)
+		}
+		if byEmail == nil {
+			t.Fatalf("expected user by email, got nil")
+		}
+		if byEmail.DisplayName != "Grace Hopper" || byEmail.AvatarID != "quill" ||
+			byEmail.PreferredLang != "fi" || byEmail.AiLanguage != "fi" ||
+			byEmail.ThemePreference != "dark" || byEmail.DefaultTranslationID != "fin-1992" ||
+			byEmail.LiturgicalViewMode != "tabs" {
+			t.Errorf("GetByEmail returned incomplete preferences: %+v", byEmail)
+		}
+
+		byID, err := repo.GetByID(ctx, userID)
+		if err != nil {
+			t.Fatalf("failed to get updated user by ID: %v", err)
+		}
+		if byID == nil {
+			t.Fatalf("expected user by ID, got nil")
+		}
+		if byID.DisplayName != "Grace Hopper" || byID.AvatarID != "quill" ||
+			byID.PreferredLang != "fi" || byID.AiLanguage != "fi" ||
+			byID.ThemePreference != "dark" || byID.DefaultTranslationID != "fin-1992" ||
+			byID.LiturgicalViewMode != "tabs" {
+			t.Errorf("GetByID returned incomplete preferences: %+v", byID)
+		}
+
 		// Non-existent user should return error on update
 		err = repo.UpdateSettings(ctx, "non-existent-user-id", "Nobody", "initials", "en", "en", "light", "web", "drawers")
 		if err == nil {

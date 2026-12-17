@@ -247,6 +247,55 @@ func TestUserSettingsHandler_UpdateSettings(t *testing.T) {
 			t.Errorf("expected 400 Bad Request for display name > 100 chars, got %d", rec.Code)
 		}
 	})
+
+	t.Run("default translation id exceeding 64 characters returns 400", func(t *testing.T) {
+		payload := models.UpdateUserSettingsInput{
+			DefaultTranslationID: strings.Repeat("x", 65),
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPut, "/api/user/settings", bytes.NewReader(body))
+		ctx := context.WithValue(req.Context(), ctxkeys.UserIDKey, userID)
+		rec := httptest.NewRecorder()
+
+		handler.UpdateSettings(rec, req.WithContext(ctx))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("expected 400 Bad Request for default translation > 64 chars, got %d", rec.Code)
+		}
+	})
+
+	t.Run("trims default translation id and sets Cache-Control no-store", func(t *testing.T) {
+		payload := models.UpdateUserSettingsInput{
+			DisplayName:          "Reader",
+			AvatarID:             "codex",
+			PreferredLang:        "fi",
+			AiLanguage:           "fi",
+			ThemePreference:      "light",
+			DefaultTranslationID: "  fin-biblia-33-38  ",
+			LiturgicalViewMode:   "drawers",
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPut, "/api/user/settings", bytes.NewReader(body))
+		ctx := context.WithValue(req.Context(), ctxkeys.UserIDKey, userID)
+		rec := httptest.NewRecorder()
+
+		handler.UpdateSettings(rec, req.WithContext(ctx))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", rec.Code)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control 'no-store', got %q", rec.Header().Get("Cache-Control"))
+		}
+
+		var updated db.User
+		if err := json.NewDecoder(rec.Body).Decode(&updated); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if updated.DefaultTranslationID != "fin-biblia-33-38" {
+			t.Errorf("expected trimmed default translation 'fin-biblia-33-38', got %q", updated.DefaultTranslationID)
+		}
+	})
 }
 
 func TestUserSettingsHandler_UpdatePassword(t *testing.T) {

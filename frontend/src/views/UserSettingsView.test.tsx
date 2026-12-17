@@ -194,5 +194,84 @@ describe('UserSettingsView', () => {
     const optionValues = Array.from(liturgicalModeSelect.options).map((o) => o.value);
     expect(optionValues).toEqual(['drawers', 'tabs']);
   });
+
+  it('saves selected default translation and avatar and syncs updated settings to AuthContext', async () => {
+    vi.spyOn(apiService, 'getMe').mockResolvedValue({
+      id: 'user-save-test',
+      email: 'test@example.com',
+      displayName: 'Test User',
+      avatarId: 'initials',
+      defaultTranslationId: 'fin-1992',
+    });
+
+    const updatedResponse: UserSettings = {
+      ...mockSettings,
+      id: 'user-save-test',
+      avatarId: 'dove',
+      defaultTranslationId: 'web',
+      themePreference: 'light',
+      preferredLang: 'en',
+    };
+    const updateSpy = vi
+      .spyOn(apiService, 'updateUserSettings')
+      .mockResolvedValue(updatedResponse);
+
+    await act(async () => {
+      root = createRoot(container!);
+      root.render(
+        <MemoryRouter>
+          <LanguageProvider>
+            <AuthProvider>
+              <UserSettingsView />
+            </AuthProvider>
+          </LanguageProvider>
+        </MemoryRouter>
+      );
+    });
+
+    const transSelect = container?.querySelector('select#trans-select') as HTMLSelectElement;
+    expect(transSelect).not.toBeNull();
+    expect(transSelect.value).toBe('fin-1992');
+    expect(container?.textContent).toContain(
+      'Ladataan automaattisesti kirjautuessa ja sovellukseen palattaessa.'
+    );
+
+    // Select 'web' as default translation, 'en' as UI lang, and 'light' as theme
+    const langSelect = container?.querySelector('select#lang-select') as HTMLSelectElement;
+    const themeSelect = container?.querySelector('select#theme-select') as HTMLSelectElement;
+
+    // Pick 'dove' avatar (3rd radio button: initials=0, scroll=1, dove=2)
+    const avatarTrigger = container?.querySelector('button[aria-haspopup="dialog"]') as HTMLButtonElement;
+    await act(async () => {
+      avatarTrigger.click();
+    });
+    const radios = container?.querySelectorAll('div[role="radiogroup"] button[role="radio"]');
+    await act(async () => {
+      (radios?.[2] as HTMLButtonElement)?.click();
+    });
+
+    await act(async () => {
+      transSelect.value = 'web';
+      langSelect.value = 'en';
+      themeSelect.value = 'light';
+      const form = container?.querySelector('form') as HTMLFormElement;
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avatarId: 'dove',
+        defaultTranslationId: 'web',
+        preferredLang: 'en',
+        themePreference: 'light',
+      })
+    );
+    expect(localStorage.getItem('theme')).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    // Language switched to English -> English description is now visible
+    expect(container?.textContent).toContain(
+      'Loaded automatically when you sign in or return to the app.'
+    );
+  });
 });
 

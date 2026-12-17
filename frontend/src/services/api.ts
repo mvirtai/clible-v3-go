@@ -20,7 +20,7 @@ import type {
 } from '../types/aiSearch';
 import type { OriginalStudyResult } from '../types/originalStudy';
 import type { AiUsageStats, AiUsageSummary } from '../types/aiUsage';
-import type { UpdateUserSettingsPayload, UserSettings } from '../types/user';
+import type { UpdateUserSettingsPayload, User, UserSettings } from '../types/user';
 
 /**
  * Raw word frequency entry returned by the backend analytics engine.
@@ -86,13 +86,7 @@ interface RawComparisonResult {
 /**
  * User account response structure returned by authentication endpoints.
  */
-interface UserResponse {
-  id: string;
-  email: string;
-  displayName?: string;
-  name?: string;
-  avatarId?: string;
-}
+type UserResponse = User;
 
 /**
  * Transforms snake_case backend analytics payload to camelCase {@link TextStats} model.

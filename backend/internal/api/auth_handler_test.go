@@ -188,7 +188,13 @@ func TestAuthHandler_LoginAndVerify(t *testing.T) {
 		}
 	})
 
-	t.Run("successfully logs in after verification", func(t *testing.T) {
+	t.Run("successfully logs in after verification and returns hydrated user preferences", func(t *testing.T) {
+		if err := userRepo.UpdateSettings(
+			context.Background(), user.ID, "Grace Hopper", "dove", "fi", "en", "dark", "fin-biblia-33-38", "tabs",
+		); err != nil {
+			t.Fatalf("failed to seed user settings: %v", err)
+		}
+
 		body, _ := json.Marshal(map[string]string{"email": "registered@example.com", "password": "SecretPass123!"})
 		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(body))
 		rec := httptest.NewRecorder()
@@ -196,6 +202,27 @@ func TestAuthHandler_LoginAndVerify(t *testing.T) {
 		handler.Login(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control 'no-store', got %q", rec.Header().Get("Cache-Control"))
+		}
+
+		var loggedInUser db.User
+		if err := json.NewDecoder(rec.Body).Decode(&loggedInUser); err != nil {
+			t.Fatalf("failed to decode login response: %v", err)
+		}
+		if loggedInUser.AvatarID != "dove" {
+			t.Errorf("expected login avatarId 'dove', got %q", loggedInUser.AvatarID)
+		}
+		if loggedInUser.DisplayName != "Grace Hopper" {
+			t.Errorf("expected login displayName 'Grace Hopper', got %q", loggedInUser.DisplayName)
+		}
+		if loggedInUser.DefaultTranslationID != "fin-biblia-33-38" {
+			t.Errorf("expected login defaultTranslationId 'fin-biblia-33-38', got %q", loggedInUser.DefaultTranslationID)
+		}
+		if loggedInUser.PreferredLang != "fi" || loggedInUser.AiLanguage != "en" ||
+			loggedInUser.ThemePreference != "dark" || loggedInUser.LiturgicalViewMode != "tabs" {
+			t.Errorf("expected hydrated preferences in login response, got %+v", loggedInUser)
 		}
 	})
 
@@ -288,7 +315,13 @@ func TestAuthHandler_Me(t *testing.T) {
 		}
 	})
 
-	t.Run("returns 200 and user payload when authenticated", func(t *testing.T) {
+	t.Run("returns 200 and full hydrated user payload when authenticated", func(t *testing.T) {
+		if err := userRepo.UpdateSettings(
+			context.Background(), user.ID, "Ada Lovelace", "olive", "fi", "auto", "light", "fin-1992", "tabs",
+		); err != nil {
+			t.Fatalf("failed to update user settings: %v", err)
+		}
+
 		token, _ := authSvc.GenerateToken(user.ID)
 		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 		req.AddCookie(&http.Cookie{Name: "jwt", Value: token})
@@ -298,6 +331,9 @@ func TestAuthHandler_Me(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
 		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control 'no-store', got %q", rec.Header().Get("Cache-Control"))
+		}
 
 		var fetchedUser db.User
 		if err := json.NewDecoder(rec.Body).Decode(&fetchedUser); err != nil {
@@ -305,6 +341,18 @@ func TestAuthHandler_Me(t *testing.T) {
 		}
 		if fetchedUser.ID != user.ID || fetchedUser.Email != user.Email {
 			t.Errorf("user mismatch: got %+v, want %+v", fetchedUser, user)
+		}
+		if fetchedUser.AvatarID != "olive" {
+			t.Errorf("expected avatarId 'olive', got %q", fetchedUser.AvatarID)
+		}
+		if fetchedUser.DisplayName != "Ada Lovelace" {
+			t.Errorf("expected displayName 'Ada Lovelace', got %q", fetchedUser.DisplayName)
+		}
+		if fetchedUser.DefaultTranslationID != "fin-1992" {
+			t.Errorf("expected defaultTranslationId 'fin-1992', got %q", fetchedUser.DefaultTranslationID)
+		}
+		if fetchedUser.LiturgicalViewMode != "tabs" {
+			t.Errorf("expected liturgicalViewMode 'tabs', got %q", fetchedUser.LiturgicalViewMode)
 		}
 	})
 

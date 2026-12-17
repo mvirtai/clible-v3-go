@@ -71,6 +71,26 @@
 
 ## Done
 
+### Käyttäjäasetusten parannukset ja bugikorjaukset: oletuskäännös & avatar-ikonin alkulataus (MVI-116)
+
+- due: 2026-12-17
+- tags: [ui, frontend, backend, refactor, bug, feature]
+- priority: medium
+- workload: Medium
+- defaultExpanded: false
+- steps:
+  - [x] Yhtenäistä backendin `GetByEmail`-, `GetByID`- ja `GetSettings`-profiiliprojektiot (`avatar_id`, `default_translation_id`, `liturgical_view_mode`) ja lisää `Cache-Control: no-store`
+  - [x] Toteuta oletuskäännöksen automaattinen lataus kirjautuessa ja sivulatauksessa (`resolveActiveTranslation`) hallitulla fallbackilla
+  - [x] Korjaa avatar-ikonin alkulatausbugi (`anchor`-fallback) ja `UserSettingsView`-välimuistin käyttäjäeristys
+  - [x] Yhtenäistä teeman (`useSyncExternalStore`), kielen, tekoälykielen ja kirkkovuosinäkymän alkuhydrataatio `AuthContext`- ja `UserSettingsView`-tasolla
+  - [x] Lisää kattavat Go- ja Vitest-testit ja varmista täydet laatuportit (`task check`)
+
+    ```md
+    Linear: [MVI-116](https://linear.app/mvirtai/issue/MVI-116/kayttajaasetusten-parannukset-ja-bugikorjaukset-oletuskaannos)
+    PR Story: `pr_stories/120-feat-user-settings-default-translation-and-avatar-hydration.md`
+    Yhtenäistää käyttäjän profiili- ja asetustietojen alkuhydrataation kirjautumisen, sivulatauksen ja asetusten tallennuksen välillä, korjaa avatar-ikonin alkulatausbugin sekä aktivoi tallennetun oletusraamatunkäännöksen automaattisesti.
+    ```
+
 ### Semanttisen haun tekoäly-jatkokarsinta ja teemaryhmittely
 
 - due: 2026-10-15

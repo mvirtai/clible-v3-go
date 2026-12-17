@@ -14,6 +14,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { apiService } from '@/services/api';
 import { UserAvatar } from '@/components/layout/UserAvatar';
 import { THEME_AVATARS } from '@/components/layout/avatars';
+import { getDefaultTranslationForLanguage } from '@/utils/translationDefaults';
 import type { UserSettings } from '@/types/user';
 import type { InstalledTranslation } from '@/types/bible';
 
@@ -28,17 +29,23 @@ interface PasswordFormState {
 }
 
 /**
- * Cached resource loader for user settings and translations.
+ * Cached resource loader for user settings and translations, keyed by user ID.
  * Evaluated directly via React 19 `use()` without any useEffect hooks.
  */
+let cachedSettingsUserId: string | null = null;
 let settingsResourcePromise: Promise<[UserSettings, InstalledTranslation[]]> | null = null;
-function getSettingsResource(): Promise<[UserSettings, InstalledTranslation[]]> {
-  if (!settingsResourcePromise) {
+
+function getSettingsResource(userId: string): Promise<[UserSettings, InstalledTranslation[]]> {
+  if (!settingsResourcePromise || cachedSettingsUserId !== userId) {
+    cachedSettingsUserId = userId;
     settingsResourcePromise = Promise.all([
       apiService.getUserSettings(),
       apiService.getTranslations().then((all) => all.filter((t) => t.installed)),
     ]).catch((err) => {
-      settingsResourcePromise = null;
+      if (cachedSettingsUserId === userId) {
+        settingsResourcePromise = null;
+        cachedSettingsUserId = null;
+      }
       throw err;
     });
   }
@@ -50,23 +57,45 @@ function getSettingsResource(): Promise<[UserSettings, InstalledTranslation[]]> 
  */
 function invalidateSettingsResource(): void {
   settingsResourcePromise = null;
+  cachedSettingsUserId = null;
 }
 
 /**
  * Inner view component rendered once suspense promise has resolved.
  */
-function UserSettingsContent({ userEmail, userName }: { userEmail: string; userName?: string }): JSX.Element {
-  const { lang, setLang, aiLang, setAiLang, strings } = useLanguage();
+function UserSettingsContent({
+  userId,
+  userEmail,
+  userName,
+}: {
+  userId: string;
+  userEmail: string;
+  userName?: string;
+}): JSX.Element {
+  const { lang, aiLang, strings } = useLanguage();
   const { updateUser } = useAuth();
   const navigate = useNavigate();
 
   // Pure React 19 use(): Zero useEffect, zero manual loading flags
-  const [initialSettings, translations] = use(getSettingsResource());
+  const [initialSettings, translations] = use(getSettingsResource(userId));
   const [settings, setSettings] = useState<UserSettings>(initialSettings);
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(settings?.avatarId || 'initials');
   const [currentDisplayName, setCurrentDisplayName] = useState<string>(settings?.displayName || '');
   const [isPickerOpen, setIsPickerOpen] = useState<boolean>(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Pure derived fallback if persisted default translation is no longer installed
+  const resolvedDefaultTranslation = translations.some((t) => t.id === settings?.defaultTranslationId)
+    ? settings.defaultTranslationId
+    : getDefaultTranslationForLanguage(translations, lang) || settings?.defaultTranslationId || 'web';
+
+  const preferencesFormKey = [
+    settings.defaultTranslationId,
+    settings.preferredLang,
+    settings.aiLanguage,
+    settings.themePreference,
+    settings.liturgicalViewMode ?? 'drawers',
+  ].join('|');
 
   const openPicker = () => {
     if (closeTimerRef.current) {
@@ -107,37 +136,21 @@ function UserSettingsContent({ userEmail, userName }: { userEmail: string; userN
           liturgicalViewMode,
         });
 
-        if (updated.liturgicalViewMode) {
-          localStorage.setItem('clible_liturgical_view_mode', updated.liturgicalViewMode);
-        }
-
         invalidateSettingsResource();
         setSettings(updated);
         setSelectedAvatarId(updated.avatarId || 'initials');
         setCurrentDisplayName(updated.displayName || '');
 
-        // Instantly update active AuthContext user so header avatar and profile across the app update immediately
+        // Unified AuthContext update immediately syncs avatar, default translation, language, AI language, theme, and liturgical view across the app
         updateUser({
           displayName: updated.displayName,
           avatarId: updated.avatarId,
+          preferredLang: updated.preferredLang,
+          aiLanguage: updated.aiLanguage,
+          themePreference: updated.themePreference,
+          defaultTranslationId: updated.defaultTranslationId,
+          liturgicalViewMode: updated.liturgicalViewMode,
         });
-
-        // Instantly update active UI language if valid
-        if (preferredLang === 'fi' || preferredLang === 'en') {
-          setLang(preferredLang);
-        }
-
-        // Instantly update active AI response language
-        if (updated.aiLanguage) {
-          setAiLang(updated.aiLanguage);
-        }
-
-        // Instantly sync theme to document root
-        if (themePreference === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else if (themePreference === 'light') {
-          document.documentElement.classList.remove('dark');
-        }
 
         return { success: true, error: null };
       } catch (err) {
@@ -370,7 +383,7 @@ function UserSettingsContent({ userEmail, userName }: { userEmail: string; userN
                 <p className="text-xs text-[var(--muted)]">{strings.preferencesSectionDesc}</p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div key={preferencesFormKey} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* Default Bible Translation */}
                 <div className="space-y-1.5">
                   <label htmlFor="trans-select" className="text-xs font-medium text-[var(--text)]">
@@ -379,15 +392,25 @@ function UserSettingsContent({ userEmail, userName }: { userEmail: string; userN
                   <select
                     id="trans-select"
                     name="defaultTranslationId"
-                    defaultValue={settings?.defaultTranslationId || 'web'}
+                    aria-describedby="trans-select-desc"
+                    defaultValue={resolvedDefaultTranslation}
                     className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--accent)] cursor-pointer"
                   >
-                    {translations.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.id})
+                    {translations.length === 0 ? (
+                      <option value={resolvedDefaultTranslation}>
+                        {strings.noTranslationSelected}
                       </option>
-                    ))}
+                    ) : (
+                      translations.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.id})
+                        </option>
+                      ))
+                    )}
                   </select>
+                  <p id="trans-select-desc" className="text-[11px] text-[var(--muted)]">
+                    {strings.defaultTranslationDesc}
+                  </p>
                 </div>
 
                 {/* UI Language */}
@@ -685,7 +708,12 @@ export function UserSettingsView(): JSX.Element {
           </div>
         }
       >
-        <UserSettingsContent userEmail={user.email} />
+        <UserSettingsContent
+          key={user.id}
+          userId={user.id}
+          userEmail={user.email}
+          userName={user.displayName || user.name}
+        />
       </Suspense>
     </SettingsErrorBoundary>
   );

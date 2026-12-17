@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { getDefaultTranslationForLanguage } from './translationDefaults';
+import {
+  getDefaultTranslationForLanguage,
+  resolveActiveTranslation,
+} from './translationDefaults';
 import type { InstalledTranslation } from '../types/bible';
 
 describe('getDefaultTranslationForLanguage', () => {
@@ -59,5 +62,124 @@ describe('getDefaultTranslationForLanguage', () => {
       },
     ];
     expect(getDefaultTranslationForLanguage(foreignOnly, 'fi')).toBe('heb-leningrad');
+  });
+});
+
+describe('resolveActiveTranslation', () => {
+  const activeTranslations: InstalledTranslation[] = [
+    {
+      id: 'fin-1992',
+      name: 'Kirkkoraamattu 1992',
+      language: 'fi',
+      format: 'xml',
+      sourceUrl: '',
+      installedAt: '',
+      installed: true,
+      isGlobal: true,
+    },
+    {
+      id: 'fin-biblia-33-38',
+      name: 'Raamattu 1933/38',
+      language: 'fi',
+      format: 'xml',
+      sourceUrl: '',
+      installedAt: '',
+      installed: true,
+      isGlobal: true,
+    },
+    {
+      id: 'web',
+      name: 'World English Bible',
+      language: 'en',
+      format: 'xml',
+      sourceUrl: '',
+      installedAt: '',
+      installed: true,
+      isGlobal: true,
+    },
+    {
+      id: 'kjv',
+      name: 'King James Version',
+      language: 'en',
+      format: 'xml',
+      sourceUrl: '',
+      installedAt: '',
+      installed: true,
+      isGlobal: true,
+    },
+  ];
+
+  it('uses authenticated user defaultTranslationId even when it differs from UI language', () => {
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'fi',
+        userDefaultTranslationId: 'kjv',
+        isAuthenticated: true,
+      })
+    ).toBe('kjv');
+
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'en',
+        userDefaultTranslationId: 'fin-biblia-33-38',
+        isAuthenticated: true,
+      })
+    ).toBe('fin-biblia-33-38');
+  });
+
+  it('falls back to language default when user defaultTranslationId is missing or unavailable', () => {
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'fi',
+        userDefaultTranslationId: 'removed-translation',
+        isAuthenticated: true,
+      })
+    ).toBe('fin-1992');
+
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'en',
+        userDefaultTranslationId: '',
+        isAuthenticated: true,
+      })
+    ).toBe('web');
+  });
+
+  it('prioritizes explicit session override over saved user default when available', () => {
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'fi',
+        sessionOverrideTranslation: 'web',
+        userDefaultTranslationId: 'fin-biblia-33-38',
+        isAuthenticated: true,
+      })
+    ).toBe('web');
+  });
+
+  it('ignores userDefaultTranslationId in guest mode and uses managed fallback', () => {
+    expect(
+      resolveActiveTranslation({
+        activeTranslations,
+        lang: 'fi',
+        userDefaultTranslationId: 'kjv',
+        isAuthenticated: false,
+      })
+    ).toBe('fin-1992');
+  });
+
+  it('uses userDefaultTranslationId while catalog is still loading', () => {
+    expect(
+      resolveActiveTranslation({
+        activeTranslations: [],
+        lang: 'fi',
+        userDefaultTranslationId: 'fin-biblia-33-38',
+        isAuthenticated: true,
+      })
+    ).toBe('fin-biblia-33-38');
   });
 });

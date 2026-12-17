@@ -16,7 +16,8 @@ import { useAuth } from './context/AuthContext';
 import { useLanguage } from './context/LanguageContext';
 import { BookOpen, Folder } from 'lucide-react';
 import { APP_VERSION } from './utils/version';
-import { getDefaultTranslationForLanguage } from './utils/translationDefaults';
+import { resolveActiveTranslation } from './utils/translationDefaults';
+import { applyThemePreference, useResolvedTheme } from './utils/themePreference';
 import type { InstalledTranslation, TextStats, ComparisonResult } from './types/bible';
 import type { SavedSearch, SavedAnalysis } from './types/workspace';
 import type { SearchVerse } from './types/search';
@@ -76,13 +77,28 @@ interface LoadedComparisonState {
 }
 
 export function App() {
-  const { user, logout } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
   const navigate = useNavigate();
   const { lang, aiLang, strings } = useLanguage();
 
-  const [userSelectedTranslation, setUserSelectedTranslation] = useState<string>(
-    () => localStorage.getItem('selectedTranslation') || ''
+  const [sessionSelectedTranslation, setSessionSelectedTranslation] = useState<string>('');
+  const [prevAuthUserId, setPrevAuthUserId] = useState<string | null>(user?.id ?? null);
+  const [prevUserDefaultTranslation, setPrevUserDefaultTranslation] = useState<string>(
+    user?.defaultTranslationId || ''
   );
+
+  // Pure React 19 render-time reset when authentication identity or default translation setting changes
+  const currentAuthUserId = user?.id ?? null;
+  const currentUserDefaultTranslation = user?.defaultTranslationId || '';
+  if (
+    currentAuthUserId !== prevAuthUserId ||
+    currentUserDefaultTranslation !== prevUserDefaultTranslation
+  ) {
+    setPrevAuthUserId(currentAuthUserId);
+    setPrevUserDefaultTranslation(currentUserDefaultTranslation);
+    setSessionSelectedTranslation('');
+  }
+
   const [historyTrigger, setHistoryTrigger] = useState(false);
   const [translationTrigger, setTranslationTrigger] = useState(false);
   const [showManager, setShowManager] = useState(false);
@@ -91,22 +107,21 @@ export function App() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [installedTranslations, setInstalledTranslations] = useState<InstalledTranslation[]>([]);
 
-  // Pure derived state: determine active Bible translation based on installed catalog, user override, and UI language
+  // Pure derived state: prioritize session override -> user saved default -> language fallback
   const activeTranslations = installedTranslations.filter((t) => t.installed);
-  const defaultTranslationForLang = getDefaultTranslationForLanguage(activeTranslations, lang);
-  const selectedMeta = activeTranslations.find((t) => t.id === userSelectedTranslation);
-
-  // If user selected translation exists and matches the current UI language (or no language mismatch), keep it; otherwise fall back to language default
-  const selectedTranslation =
-    selectedMeta && selectedMeta.language === lang
-      ? userSelectedTranslation
-      : defaultTranslationForLang || userSelectedTranslation || (lang === 'fi' ? 'fin-1992' : 'web');
+  const guestStoredTranslation =
+    !user && !authLoading ? localStorage.getItem('selectedTranslation') || '' : '';
+  const selectedTranslation = resolveActiveTranslation({
+    activeTranslations,
+    lang,
+    sessionOverrideTranslation: sessionSelectedTranslation || guestStoredTranslation,
+    userDefaultTranslationId: user?.defaultTranslationId,
+    isAuthenticated: Boolean(user),
+  });
   const [activeReference, setActiveReference] = useState<string>(
     () => localStorage.getItem('activeReference') || ''
   );
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-  });
+  const theme = useResolvedTheme();
 
   // Workspace configurations
   const [activeScopeId, setActiveScopeId] = useState<string>(() => localStorage.getItem('activeScopeId') || '');
@@ -374,9 +389,11 @@ export function App() {
   };
 
   const handleSelectTranslation = async (translation_id: string) => {
-    setUserSelectedTranslation(translation_id);
+    setSessionSelectedTranslation(translation_id);
     if (translation_id) {
-      localStorage.setItem('selectedTranslation', translation_id);
+      if (!user) {
+        localStorage.setItem('selectedTranslation', translation_id);
+      }
       const tr = installedTranslations.find((t) => t.id === translation_id);
       if (tr && !tr.installed) {
         try {
@@ -386,7 +403,7 @@ export function App() {
           console.error('Failed to auto-link translation:', err);
         }
       }
-    } else {
+    } else if (!user) {
       localStorage.removeItem('selectedTranslation');
     }
   };
@@ -616,21 +633,13 @@ export function App() {
     }
   };
 
-  // Sync system prefers-color-scheme changes with theme state
+  // Toggle light/dark theme through unified useSyncExternalStore theme store
   const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    localStorage.setItem('theme', nextTheme);
-
-    if (nextTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+    applyThemePreference(theme === 'light' ? 'dark' : 'light');
   };
 
   /**
-   * Fetches installed Bible translations catalog from the API when catalog updates are triggered.
+   * Fetches installed Bible translations catalog from the API when catalog updates or auth identity changes.
    */
   useEffect(() => {
     let isMounted = true;
@@ -647,7 +656,7 @@ export function App() {
     return () => {
       isMounted = false;
     };
-  }, [translationTrigger]);
+  }, [translationTrigger, user?.id]);
 
   const handleSearchFinished = () => setHistoryTrigger((p) => !p);
   const handleTranslationChanged = () => setTranslationTrigger((p) => !p);

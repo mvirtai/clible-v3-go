@@ -24,6 +24,7 @@ func NewUserSettingsHandler(userRepo *db.UserRepository) *UserSettingsHandler {
 // GetSettings handles GET /api/user/settings and returns authenticated user settings.
 func (h *UserSettingsHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := ctxkeys.GetUserID(r.Context())
 	if !ok || userID == "" {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized: invalid or missing authentication token")
@@ -47,6 +48,7 @@ func (h *UserSettingsHandler) GetSettings(w http.ResponseWriter, r *http.Request
 // UpdateSettings handles PUT /api/user/settings and updates profile preferences
 func (h *UserSettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := ctxkeys.GetUserID(r.Context())
 	if !ok || userID == "" {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
@@ -82,6 +84,11 @@ func (h *UserSettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Requ
 	if input.ThemePreference != "light" && input.ThemePreference != "dark" {
 		input.ThemePreference = "system"
 	}
+	input.DefaultTranslationID = strings.TrimSpace(input.DefaultTranslationID)
+	if len(input.DefaultTranslationID) > 64 {
+		writeJSONError(w, http.StatusBadRequest, "default translation id too long (max 64 characters)")
+		return
+	}
 	if input.DefaultTranslationID == "" {
 		input.DefaultTranslationID = "web"
 	}
@@ -98,7 +105,12 @@ func (h *UserSettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	updated, _ := h.userRepo.GetSettings(r.Context(), userID)
+	updated, err := h.userRepo.GetSettings(r.Context(), userID)
+	if err != nil {
+		slog.Error("failed to reload user settings after update", "error", err, "userId", userID)
+		writeJSONError(w, http.StatusInternalServerError, "failed to load updated settings")
+		return
+	}
 	_ = json.NewEncoder(w).Encode(updated)
 }
 

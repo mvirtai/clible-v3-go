@@ -44,3 +44,60 @@ export function getDefaultTranslationForLanguage(
   // 3. Fallback to the first available active translation
   return activeTranslations[0].id;
 }
+
+export interface ResolveActiveTranslationParams {
+  /** List of currently installed/active translations for the user or guest catalog. */
+  activeTranslations: InstalledTranslation[];
+  /** Current UI language ('fi' or 'en'). */
+  lang: UILanguage;
+  /** Manual translation override chosen in the active session (or guest localStorage). */
+  sessionOverrideTranslation?: string;
+  /** Persisted default translation preference for an authenticated user. */
+  userDefaultTranslationId?: string;
+  /** Whether the user is authenticated. */
+  isAuthenticated: boolean;
+}
+
+/**
+ * Resolves the active Bible translation for the workspace according to priority:
+ * 1. Explicit manual selection made in the active session (if available in catalog).
+ * 2. Authenticated user's persisted default translation preference (if available in catalog).
+ * 3. Managed language-aware fallback from the installed catalog.
+ * 4. Pre-catalog fallback before translations finish loading.
+ */
+export function resolveActiveTranslation({
+  activeTranslations,
+  lang,
+  sessionOverrideTranslation,
+  userDefaultTranslationId,
+  isAuthenticated,
+}: ResolveActiveTranslationParams): string {
+  const hasCatalog = activeTranslations.length > 0;
+  const isAvailable = (id?: string): id is string =>
+    Boolean(id && (!hasCatalog || activeTranslations.some((t) => t.id === id)));
+
+  // 1. Explicit manual override in the current session
+  if (isAvailable(sessionOverrideTranslation)) {
+    return sessionOverrideTranslation;
+  }
+
+  // 2. Authenticated user's saved default translation
+  if (isAuthenticated && isAvailable(userDefaultTranslationId)) {
+    return userDefaultTranslationId;
+  }
+
+  // 3. Managed fallback from installed catalog based on active UI language
+  const defaultForLang = getDefaultTranslationForLanguage(activeTranslations, lang);
+  if (defaultForLang) {
+    return defaultForLang;
+  }
+
+  // 4. Final fallback while catalog is still empty/loading
+  if (sessionOverrideTranslation) {
+    return sessionOverrideTranslation;
+  }
+  if (isAuthenticated && userDefaultTranslationId) {
+    return userDefaultTranslationId;
+  }
+  return lang === 'fi' ? 'fin-1992' : 'web';
+}

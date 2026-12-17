@@ -2,13 +2,13 @@ package models
 
 import "time"
 
-// UserSettings represents user profile and UI/UX preferences
+// UserSettings represents user profile and UI/UX preferences.
 type UserSettings struct {
 	ID                   string    `json:"id"`
 	Email                string    `json:"email"`
-	Name                 string    `json:"name"`
+	DisplayName          string    `json:"displayName"`
 	AvatarID             string    `json:"avatarId"`
-	PreferredLanguage    string    `json:"preferredLanguage"`
+	PreferredLang        string    `json:"preferredLang"`
 	AiLanguage           string    `json:"aiLanguage"`
 	ThemePreference      string    `json:"themePreference"`
 	DefaultTranslationID string    `json:"defaultTranslationId"`

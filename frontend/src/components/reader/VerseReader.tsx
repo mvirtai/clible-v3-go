@@ -71,6 +71,7 @@ export function VerseReader({
 }: VerseReaderProps): JSX.Element {
   const [reference, setReference] = useState(activeReference || '');
   const [prevActiveReference, setPrevActiveReference] = useState('');
+  const [prevTranslation, setPrevTranslation] = useState(translation);
   const [data, setData] = useState<BibleResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -138,16 +139,26 @@ export function VerseReader({
     ? getBookGenre(currentChapterInfo.bookId)
     : null;
 
-  if (activeReference && activeReference !== prevActiveReference) {
-    setPrevActiveReference(activeReference);
-    setReference(activeReference);
-    setBackReference(null);
-    if (!loadedSavedInsight) {
-      setAiInsight(null);
+  const activeRefChanged = Boolean(activeReference && activeReference !== prevActiveReference);
+  const translationChanged = Boolean(translation && translation !== prevTranslation);
+
+  if (activeRefChanged || translationChanged) {
+    if (activeRefChanged && activeReference) {
+      setPrevActiveReference(activeReference);
+      setReference(activeReference);
+      setBackReference(null);
+      if (!loadedSavedInsight) {
+        setAiInsight(null);
+      }
     }
-    const trimmed = activeReference.trim();
-    if (trimmed && translation) {
-      const normalized = normalizeReference(trimmed);
+    if (translationChanged) {
+      setPrevTranslation(translation);
+    }
+    const targetRef = activeRefChanged
+      ? (activeReference || '').trim()
+      : (data?.reference || activeReference || '').trim();
+    if (targetRef && translation) {
+      const normalized = normalizeReference(targetRef);
       apiService.getVerses(normalized, translation)
         .then(setData)
         .catch(() => setError(strings.errSearchFailed));

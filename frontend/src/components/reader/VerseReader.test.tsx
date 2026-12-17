@@ -379,4 +379,34 @@ describe('VerseReader', () => {
     );
     expect(container!.textContent).toContain('Immanuelin merkitys');
   });
+
+  it('re-fetches active passage when translation prop updates after auth hydration', async () => {
+    vi.clearAllMocks();
+    vi.mocked(apiService.getVerses)
+      .mockResolvedValueOnce(mockChapterData)
+      .mockResolvedValueOnce({
+        ...mockChapterData,
+        translationName: 'Raamattu 1933/38',
+        verses: [
+          { bookName: 'JHN', chapter: 3, verse: 16, text: 'Sillä niin on Jumala maailmaa rakastanut...' },
+        ],
+      });
+
+    const r = createRoot(container!);
+    root = r;
+    await act(async () => {
+      r.render(<VerseReader translation="web" activeReference="JHN 3" />);
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(apiService.getVerses).toHaveBeenCalledWith('JHN 3', 'web');
+
+    await act(async () => {
+      r.render(<VerseReader translation="fin-biblia-33-38" activeReference="JHN 3" />);
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(apiService.getVerses).toHaveBeenLastCalledWith('JHN 3', 'fin-biblia-33-38');
+    expect(container!.textContent).toContain('Sillä niin on Jumala maailmaa rakastanut...');
+  });
 });

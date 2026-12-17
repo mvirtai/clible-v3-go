@@ -70,41 +70,23 @@ func (r *UserRepository) Create(ctx context.Context, user *User) error {
 	return nil
 }
 
-func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*User, error) {
-	query := `
-		SELECT id, email, password_hash, is_verified, created_at, updated_at
-		FROM users
-		WHERE email = $1
-	`
-	var user User
-	err := r.db.QueryRowContext(ctx, query, email).Scan(
-		&user.ID,
-		&user.Email,
-		&user.PasswordHash,
-		&user.IsVerified,
-		&user.CreatedAt,
-		&user.UpdatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil // Käyttäjää ei löydy
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user by email: %w", err)
-	}
-	return &user, nil
-}
+const userProfileColumns = `
+	id, email,
+	COALESCE(display_name, ''),
+	COALESCE(NULLIF(avatar_id, ''), 'initials'),
+	COALESCE(NULLIF(preferred_lang, ''), 'en'),
+	COALESCE(NULLIF(ai_language, ''), 'fi'),
+	COALESCE(NULLIF(theme_preference, ''), 'system'),
+	COALESCE(NULLIF(default_translation_id, ''), 'web'),
+	COALESCE(NULLIF(liturgical_view_mode, ''), 'drawers'),
+	COALESCE(NULLIF(subscription_tier, ''), 'free'),
+	COALESCE(NULLIF(subscription_status, ''), 'active'),
+	is_verified, created_at, updated_at
+`
 
-func (r *UserRepository) GetByID(ctx context.Context, id string) (*User, error) {
-	query := `
-		SELECT id, email, display_name, avatar_id, preferred_lang, ai_language, theme_preference,
-		       default_translation_id, subscription_tier, subscription_status,
-		       password_hash, is_verified, created_at, updated_at
-		FROM users
-		WHERE id = $1
-	`
-
+func scanUserWithPassword(row *sql.Row) (*User, error) {
 	var user User
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
+	err := row.Scan(
 		&user.ID,
 		&user.Email,
 		&user.DisplayName,
@@ -113,23 +95,39 @@ func (r *UserRepository) GetByID(ctx context.Context, id string) (*User, error) 
 		&user.AiLanguage,
 		&user.ThemePreference,
 		&user.DefaultTranslationID,
+		&user.LiturgicalViewMode,
 		&user.SubscriptionTier,
 		&user.SubscriptionStatus,
-		&user.PasswordHash,
 		&user.IsVerified,
 		&user.CreatedAt,
 		&user.UpdatedAt,
+		&user.PasswordHash,
 	)
-
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
 
+func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*User, error) {
+	query := `SELECT ` + userProfileColumns + `, password_hash FROM users WHERE email = $1`
+	user, err := scanUserWithPassword(r.db.QueryRowContext(ctx, query, email))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user by email: %w", err)
+	}
+	return user, nil
+}
+
+func (r *UserRepository) GetByID(ctx context.Context, id string) (*User, error) {
+	query := `SELECT ` + userProfileColumns + `, password_hash FROM users WHERE id = $1`
+	user, err := scanUserWithPassword(r.db.QueryRowContext(ctx, query, id))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user by id: %w", err)
 	}
-
-	return &user, nil
+	return user, nil
 }
 
 func (r *UserRepository) CreateVerification(ctx context.Context, v *EmailVerification) error {
@@ -231,13 +229,7 @@ func (r *UserRepository) MarkUserVerified(ctx context.Context, userID string, ve
 
 // GetSettings retrieves the profile and preference settings for specified user.
 func (r *UserRepository) GetSettings(ctx context.Context, userID string) (*User, error) {
-	query := `
-		SELECT id, email, display_name, avatar_id, preferred_lang, ai_language, theme_preference,
-			   default_translation_id, liturgical_view_mode, subscription_tier, subscription_status,
-			   is_verified, created_at, updated_at
-		FROM users
-		WHERE id = $1
-	`
+	query := `SELECT ` + userProfileColumns + ` FROM users WHERE id = $1`
 
 	var u User
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
@@ -296,7 +288,7 @@ func (r *UserRepository) UpdatePasswordHash(ctx context.Context, userID, newHash
 	query := `UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3`
 	_, err := r.db.ExecContext(ctx, query, newHash, time.Now(), userID)
 	if err != nil {
-		return fmt.Errorf("faoled to update password hash: %w", err)
+		return fmt.Errorf("failed to update password hash: %w", err)
 	}
 
 	return nil
